@@ -1198,6 +1198,35 @@ function Dg({
     [S, E] = useState(""),
     [g, p] = useState(""),
     [R, k] = useState(!1),
+    [showPw, setShowPw] = useState(!1),
+    [resetEmailSent, setResetEmailSent] = useState(""),
+    [sendingResetMail, setSendingResetMail] = useState(!1),
+    sendResetLinkEmail = async () => {
+      let cleanEmail = (a.email || "").trim().toLowerCase();
+      if (!cleanEmail || !cleanEmail.match(/^[^@]+@[^@]+\.[^@]+$/)) {
+        p("Veuillez d'abord saisir votre adresse email ci-dessous.");
+        return;
+      }
+      setSendingResetMail(!0), p(""), setResetEmailSent("");
+      try {
+        let res = await fetch("/api/admin-write", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            operation: "request_password_reset",
+            email: cleanEmail
+          })
+        }).then(r => r.json()).catch(() => null);
+        if (!res || res.error) {
+          p(res?.error || "Impossible d'envoyer l'e-mail de réinitialisation.");
+        } else {
+          setResetEmailSent(cleanEmail);
+        }
+      } catch {
+        p("Erreur réseau lors de l'envoi de l'e-mail.");
+      }
+      setSendingResetMail(!1);
+    },
     Q = d => h => i(w => ({
       ...w,
       [d]: h.target.value
@@ -1605,17 +1634,26 @@ function Dg({
           onChange: Q("tel"),
           placeholder: "06 12 34 56 78"
         })
-      }), n === "reset" && _jsx("div", {
+      }), n === "reset" && _jsxs("div", {
         style: {
           background: "#E8F0FE",
-          borderRadius: 10,
-          padding: "10px 14px",
-          marginBottom: 14,
+          borderRadius: 12,
+          padding: "14px 16px",
+          marginBottom: 16,
           fontSize: 12,
           color: "#1565C0",
-          lineHeight: 1.5
+          lineHeight: 1.55,
+          border: "1px solid #BBDEFB"
         },
-        children: "\u{1F511} Entrez l'adresse email de votre rendez-vous et choisissez un nouveau mot de passe (6 caract\xE8res min.) pour acc\xE9der imm\xE9diatement \xE0 votre espace personnel."
+        children: [
+          _jsx("div", {
+            style: { fontWeight: 700, marginBottom: 4, fontSize: 13 },
+            children: "\u{1F512} Mot de passe oubli\xE9 ou premier acc\xE8s"
+          }),
+          _jsx("div", {
+            children: "Saisissez votre adresse email ci-dessous pour recevoir par e-mail votre lien vers la page d\xE9di\xE9e de r\xE9initialisation (ou choisissez directement votre nouveau mot de passe ci-dessous)."
+          })
+        ]
       }), _jsx(Ie, {
         label: "Email *",
         children: _jsx(ut, {
@@ -1624,13 +1662,74 @@ function Dg({
           onChange: Q("email"),
           placeholder: "marie@email.com"
         })
+      }), n === "reset" && _jsxs("div", {
+        style: { marginBottom: 14 },
+        children: [
+          _jsx("button", {
+            type: "button",
+            onClick: sendResetLinkEmail,
+            disabled: sendingResetMail,
+            style: {
+              width: "100%",
+              background: "#fff",
+              border: `2px solid ${q}`,
+              color: q,
+              borderRadius: 10,
+              padding: "10px 14px",
+              fontSize: 12.5,
+              fontWeight: 700,
+              cursor: sendingResetMail ? "not-allowed" : "pointer",
+              transition: "all .2s"
+            },
+            children: sendingResetMail ? "\u23F3 Envoi de l'e-mail en cours\u2026" : "\u{1F4E7} Recevoir le lien de r\xE9initialisation par e-mail"
+          }),
+          resetEmailSent && _jsxs("div", {
+            style: {
+              marginTop: 10,
+              background: "#E8F5E9",
+              border: "1px solid #A5D6A7",
+              borderRadius: 10,
+              padding: "10px 12px",
+              fontSize: 12,
+              color: "#2E7D32",
+              lineHeight: 1.5
+            },
+            children: [
+              "\u2705 Un e-mail contenant votre lien personnel vient d'\xEAtre envoy\xE9 \xE0 ",
+              _jsx("strong", { children: resetEmailSent }),
+              ". Cliquez sur le bouton \xAB Choisir mon nouveau mot de passe \xBB dans cet e-mail."
+            ]
+          })
+        ]
       }), _jsx(Ie, {
-        label: n === "reset" ? "Nouveau mot de passe * (6 car. min.)" : n === "register" ? "Mot de passe * (6 car. min.)" : "Mot de passe *",
-        children: _jsx(ut, {
-          type: "password",
-          value: a.pw,
-          onChange: Q("pw"),
-          placeholder: "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
+        label: n === "reset" ? "Ou d\xE9finir directement mon nouveau mot de passe * (6 car. min.)" : n === "register" ? "Mot de passe * (6 car. min.)" : "Mot de passe *",
+        children: _jsxs("div", {
+          style: { position: "relative" },
+          children: [
+            _jsx(ut, {
+              type: showPw ? "text" : "password",
+              value: a.pw,
+              onChange: Q("pw"),
+              placeholder: "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
+            }),
+            _jsx("button", {
+              type: "button",
+              onClick: () => setShowPw(prev => !prev),
+              style: {
+                position: "absolute",
+                right: 10,
+                top: "50%",
+                transform: "translateY(-50%)",
+                background: "none",
+                border: "none",
+                color: "#78909C",
+                fontSize: 12,
+                cursor: "pointer",
+                padding: "4px 6px"
+              },
+              children: showPw ? "\u{1F648} Masquer" : "\u{1F441}\uFE0F Voir"
+            })
+          ]
         })
       }), g && _jsx("p", {
         style: {
@@ -1650,7 +1749,7 @@ function Dg({
         children: R ? "Chargement\u2026" : n === "login" ? "\u2192 Se connecter" : n === "reset" ? "\u2713 Valider mon nouveau mot de passe" : "\u2192 Cr\xE9er mon compte"
       }), n === "login" && _jsx("button", {
         onClick: () => {
-          l("reset"), p("");
+          l("reset"), p(""), setResetEmailSent("");
         },
         style: {
           background: "none",
@@ -1667,7 +1766,7 @@ function Dg({
         children: "Mot de passe oubli\xE9 ou premier acc\xE8s ?"
       }), n === "reset" && _jsx("button", {
         onClick: () => {
-          l("login"), p("");
+          l("login"), p(""), setResetEmailSent("");
         },
         style: {
           background: "none",
@@ -9841,19 +9940,321 @@ function Mg({
     })]
   });
 }
+function ResetPasswordPage({
+  resetData,
+  onSuccess,
+  onBack
+}) {
+  let [pw, setPw] = useState(""),
+    [pw2, setPw2] = useState(""),
+    [showPw, setShowPw] = useState(!1),
+    [loading, setLoading] = useState(!1),
+    [err, setErr] = useState(""),
+    [doneMsg, setDoneMsg] = useState(""),
+    [manualEmail, setManualEmail] = useState(resetData?.email || ""),
+    [resending, setResending] = useState(!1),
+    [resentOk, setResentOk] = useState(!1);
+
+  let handleSave = async () => {
+    setErr("");
+    if (!pw || pw.length < 6) {
+      setErr("Votre nouveau mot de passe doit contenir au moins 6 caractères.");
+      return;
+    }
+    if (pw !== pw2) {
+      setErr("Les deux mots de passe ne correspondent pas.");
+      return;
+    }
+    setLoading(!0);
+    try {
+      let res = await fetch("/api/admin-write", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          operation: "confirm_password_reset",
+          resetToken: resetData?.resetToken || null,
+          accessToken: resetData?.accessToken || null,
+          newPassword: pw
+        })
+      }).then(r => r.json()).catch(() => null);
+
+      if (!res || res.error) {
+        setErr(res?.error || "Impossible de réinitialiser le mot de passe. Demandez un nouveau lien ci-dessous.");
+        setLoading(!1);
+        return;
+      }
+
+      setDoneMsg("Mot de passe mis à jour avec succès ! Connexion à votre espace en cours…");
+      let signRes = await Ii.signIn(res.email, pw),
+        token = signRes.session?.access_token || signRes.access_token,
+        userObj = signRes.user || signRes.session?.user;
+
+      if (token && userObj) {
+        let meta = userObj?.user_metadata || {},
+          files = [],
+          guests = [];
+        try {
+          let profs = await adminGet("profiles", `id=eq.${userObj.id}&select=client_files,guests`);
+          Array.isArray(profs) && profs[0] && (files = profs[0].client_files || [], guests = profs[0].guests || []);
+        } catch {}
+        activeSessionToken = token;
+        onSuccess({
+          id: userObj.id,
+          email: userObj.email,
+          prenom: meta.prenom || res.prenom || "",
+          nom: meta.nom || res.nom || "",
+          tel: meta.tel || res.tel || "",
+          token,
+          client_files: files,
+          guests
+        });
+      } else {
+        alert("✅ Votre nouveau mot de passe est enregistré ! Vous pouvez maintenant vous connecter.");
+        onBack("auth");
+      }
+    } catch {
+      setErr("Erreur réseau. Veuillez vérifier votre connexion.");
+    }
+    setLoading(!1);
+  };
+
+  let handleResend = async () => {
+    let targetEmail = (manualEmail || resetData?.email || "").trim().toLowerCase();
+    if (!targetEmail || !targetEmail.includes("@")) {
+      setErr("Veuillez saisir votre adresse email pour recevoir un nouveau lien.");
+      return;
+    }
+    setResending(!0), setErr(""), setResentOk(!1);
+    try {
+      let r = await fetch("/api/admin-write", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          operation: "request_password_reset",
+          email: targetEmail
+        })
+      }).then(res => res.json()).catch(() => null);
+      if (r?.ok) {
+        setResentOk(!0);
+      } else {
+        setErr(r?.error || "Impossible d'envoyer le nouveau lien.");
+      }
+    } catch {
+      setErr("Erreur réseau.");
+    }
+    setResending(!1);
+  };
+
+  return _jsx("div", {
+    style: {
+      maxWidth: 440,
+      margin: "44px auto",
+      padding: "0 20px 60px"
+    },
+    children: _jsxs("div", {
+      style: {
+        background: "#fff",
+        borderRadius: 24,
+        padding: "36px 32px",
+        boxShadow: "0 8px 40px rgba(21,101,192,.14)"
+      },
+      children: [
+        _jsxs("div", {
+          style: { textAlign: "center", marginBottom: 24 },
+          children: [
+            _jsx("div", {
+              style: { fontSize: 40, marginBottom: 8 },
+              children: "\u{1F512}"
+            }),
+            _jsx("h2", {
+              style: {
+                fontFamily: "'Playfair Display',serif",
+                fontSize: 22,
+                color: z,
+                marginBottom: 6
+              },
+              children: "Nouveau mot de passe"
+            }),
+            _jsx("p", {
+              style: { color: "#78909C", fontSize: 12 },
+              children: "Espace Client Sécurisé · VITASCIENZELAB"
+            })
+          ]
+        }),
+        resetData?.email && _jsxs("div", {
+          style: {
+            background: "#F0F6FF",
+            borderRadius: 10,
+            padding: "10px 14px",
+            marginBottom: 18,
+            fontSize: 12.5,
+            color: "#0D47A1",
+            textAlign: "center",
+            border: "1px solid #BBDEFB"
+          },
+          children: [
+            "Compte : ",
+            _jsx("strong", { children: resetData.email })
+          ]
+        }),
+        _jsx(Ie, {
+          label: "Nouveau mot de passe * (6 caractères min.)",
+          children: _jsxs("div", {
+            style: { position: "relative" },
+            children: [
+              _jsx(ut, {
+                type: showPw ? "text" : "password",
+                value: pw,
+                onChange: ev => setPw(ev.target.value),
+                placeholder: "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
+              }),
+              _jsx("button", {
+                type: "button",
+                onClick: () => setShowPw(prev => !prev),
+                style: {
+                  position: "absolute",
+                  right: 10,
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  background: "none",
+                  border: "none",
+                  color: "#78909C",
+                  fontSize: 12,
+                  cursor: "pointer",
+                  padding: "4px 6px"
+                },
+                children: showPw ? "\u{1F648} Masquer" : "\u{1F441}\uFE0F Voir"
+              })
+            ]
+          })
+        }),
+        _jsx(Ie, {
+          label: "Confirmer le nouveau mot de passe *",
+          children: _jsx(ut, {
+            type: showPw ? "text" : "password",
+            value: pw2,
+            onChange: ev => setPw2(ev.target.value),
+            placeholder: "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
+          })
+        }),
+        err && _jsx("div", {
+          style: {
+            background: "#FFEBEE",
+            color: "#C62828",
+            borderRadius: 10,
+            padding: "10px 12px",
+            fontSize: 12,
+            textAlign: "center",
+            marginBottom: 14
+          },
+          children: err
+        }),
+        doneMsg && _jsx("div", {
+          style: {
+            background: "#E8F5E9",
+            color: "#2E7D32",
+            borderRadius: 10,
+            padding: "10px 12px",
+            fontSize: 12.5,
+            fontWeight: 600,
+            textAlign: "center",
+            marginBottom: 14
+          },
+          children: doneMsg
+        }),
+        _jsx(ze, {
+          onClick: handleSave,
+          disabled: loading,
+          style: { width: "100%", marginBottom: 14 },
+          children: loading ? "Enregistrement en cours\u2026" : "\u2713 Enregistrer mon nouveau mot de passe"
+        }),
+        _jsxs("div", {
+          style: {
+            borderTop: "1px solid #ECEFF1",
+            paddingTop: 14,
+            marginTop: 6,
+            textAlign: "center"
+          },
+          children: [
+            !resetData?.email && _jsx("div", {
+              style: { marginBottom: 8 },
+              children: _jsx(ut, {
+                type: "email",
+                value: manualEmail,
+                onChange: ev => setManualEmail(ev.target.value),
+                placeholder: "Votre adresse email (si lien expiré)"
+              })
+            }),
+            _jsx("button", {
+              type: "button",
+              onClick: handleResend,
+              disabled: resending,
+              style: {
+                background: "none",
+                border: "none",
+                color: q,
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+                textDecoration: "underline",
+                marginBottom: 10
+              },
+              children: resending ? "Envoi en cours\u2026" : "\u{1F4E7} Lien expir\xE9 ? Recevoir un nouveau lien par e-mail"
+            }),
+            resentOk && _jsx("p", {
+              style: { color: "#2E7D32", fontSize: 12, marginBottom: 8 },
+              children: "\u2705 Nouveau lien envoy\xE9 dans votre bo\xEEte mail !"
+            }),
+            _jsx(ot, {
+              onClick: () => onBack("auth"),
+              style: { width: "100%" },
+              children: "\u2190 Retour \xE0 l'espace client"
+            })
+          ]
+        })
+      ]
+    })
+  });
+}
+
 function Zu() {
   let [e, t] = useState("home"),
     [n, l] = useState(null),
     [a, i] = useState(!1),
     [u, s] = useState(null),
-    [r, v] = useState(null);
+    [r, v] = useState(null),
+    [resetPayload, setResetPayload] = useState(null);
   useEffect(() => {
     let g = new URL(window.location.href),
       p = window.location.hash,
-      R = g.searchParams.get("questionnaire");
+      R = g.searchParams.get("questionnaire"),
+      resetTok = g.searchParams.get("reset_token");
     if (R) {
       s(R), t("questionnaire"), window.history.replaceState({}, document.title, window.location.pathname);
       return;
+    }
+    if (resetTok) {
+      let decodedEmail = "";
+      try {
+        let b64 = resetTok.split(".")[0].replace(/-/g, "+").replace(/_/g, "/");
+        let parsed = JSON.parse(atob(b64));
+        decodedEmail = parsed.email || "";
+      } catch {}
+      setResetPayload({ resetToken: resetTok, email: decodedEmail });
+      t("reset_password");
+      window.history.replaceState({}, document.title, window.location.pathname);
+      return;
+    }
+    if (p && (p.includes("type=recovery") || p.includes("access_token="))) {
+      let hashParams = new URLSearchParams(p.replace(/^#/, ""));
+      let accTok = hashParams.get("access_token");
+      let type = hashParams.get("type");
+      if (accTok && type === "recovery") {
+        setResetPayload({ accessToken: accTok, email: "" });
+        t("reset_password");
+        window.history.replaceState({}, document.title, window.location.pathname);
+        return;
+      }
     }
     (p.includes("access_token") || p.includes("error") || g.searchParams.has("code") || g.searchParams.has("error")) && window.history.replaceState({}, document.title, window.location.pathname);
   }, []);
@@ -10121,6 +10522,10 @@ function Zu() {
     }), e === "auth" && _jsx(Dg, {
       onAuth: S,
       onBack: () => t("home")
+    }), e === "reset_password" && _jsx(ResetPasswordPage, {
+      resetData: resetPayload,
+      onSuccess: S,
+      onBack: dest => t(dest || "auth")
     }), e === "dashboard" && n && _jsx(Tg, {
       user: n,
       onUpdateUser: g => l(g),
