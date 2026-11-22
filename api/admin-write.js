@@ -315,42 +315,31 @@ export default async function handler(req, res) {
 
       let userId = existingUser?.id || null;
 
-      if (existingUser) {
-        const updRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${existingUser.id}`, {
-          method: 'PUT',
-          headers: authHeaders,
-          body: JSON.stringify({
-            password,
-            email_confirm: true,
-            user_metadata: mergedMeta
-          })
+      // SECURITY LOCK: Never overwrite an existing account's password or claim an existing patient profile without email verification!
+      if (existingUser || existingProf) {
+        return res.status(403).json({
+          error: 'Un dossier ou compte existe déjà avec cette adresse e-mail. Pour votre sécurité, veuillez utiliser « Mot de passe oublié ? » afin de recevoir votre lien personnel sécurisé sur votre boîte mail.',
+          requireEmailVerification: true
         });
-        if (!updRes.ok) {
-          const errText = await updRes.text();
-          return res.status(updRes.status).json({ error: errText });
-        }
-      } else {
-        const createPayload = {
-          email: cleanEmail,
-          password,
-          email_confirm: true,
-          user_metadata: mergedMeta
-        };
-        if (existingProf?.id && !existingProf.id.includes('@')) {
-          createPayload.id = existingProf.id;
-        }
-        const createRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
-          method: 'POST',
-          headers: authHeaders,
-          body: JSON.stringify(createPayload)
-        });
-        if (!createRes.ok) {
-          const errText = await createRes.text();
-          return res.status(createRes.status).json({ error: errText });
-        }
-        const createdUser = await createRes.json();
-        userId = createdUser.id;
       }
+
+      const createPayload = {
+        email: cleanEmail,
+        password,
+        email_confirm: true,
+        user_metadata: mergedMeta
+      };
+      const createRes = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify(createPayload)
+      });
+      if (!createRes.ok) {
+        const errText = await createRes.text();
+        return res.status(createRes.status).json({ error: errText });
+      }
+      const createdUser = await createRes.json();
+      userId = createdUser.id;
 
       if (userId) {
         // Ensure profile exists and is linked

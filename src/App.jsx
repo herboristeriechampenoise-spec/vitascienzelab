@@ -1201,8 +1201,9 @@ function Dg({
     [showPw, setShowPw] = useState(!1),
     [resetEmailSent, setResetEmailSent] = useState(""),
     [sendingResetMail, setSendingResetMail] = useState(!1),
-    sendResetLinkEmail = async () => {
-      let cleanEmail = (a.email || "").trim().toLowerCase();
+    [otpCode, setOtpCode] = useState(""),
+    sendResetLinkEmail = async (overrideEmail) => {
+      let cleanEmail = (overrideEmail || a.email || "").trim().toLowerCase();
       if (!cleanEmail || !cleanEmail.match(/^[^@]+@[^@]+\.[^@]+$/)) {
         p("Veuillez d'abord saisir votre adresse email ci-dessous.");
         return;
@@ -1256,22 +1257,8 @@ function Dg({
           let d = await Ii.signIn(cleanEmail, a.pw),
             h = d.error?.message || d.msg || "",
             w = d.error_code || d.error?.status || "";
-          if (h.includes("confirmed") || String(w).includes("email_not_confirmed")) {
-            await fetch("/api/admin-write", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                operation: "register_or_update_client",
-                email: cleanEmail,
-                password: a.pw
-              })
-            }).catch(() => {});
-            d = await Ii.signIn(cleanEmail, a.pw);
-            h = d.error?.message || d.msg || "";
-            w = d.error_code || d.error?.status || "";
-          }
           if (h || w) {
-            h.includes("Invalid") || String(w).includes("invalid_credentials") ? p("Email ou mot de passe incorrect. Si vous avez oublié votre mot de passe ou n'en avez pas encore, cliquez sur « Mot de passe oublié / Créer un accès » ci-dessous.") : p("Erreur : " + (h || w)), k(!1);
+            h.includes("Invalid") || String(w).includes("invalid_credentials") ? p("Email ou mot de passe incorrect. Si vous avez oublié votre mot de passe, cliquez sur « Mot de passe oublié ? » ci-dessous.") : p("Erreur : " + (h || w)), k(!1);
             return;
           }
           let B = d.session?.access_token || d.access_token,
@@ -1306,13 +1293,73 @@ function Dg({
       k(!1);
     },
     m = async () => {
-      let cleanEmail = (a.email || "").trim();
+      let cleanEmail = (a.email || "").trim().toLowerCase();
       if (n === "register" && (!a.prenom || !a.nom || !cleanEmail || !a.pw)) {
         p("Tous les champs marqu\xE9s * sont requis");
         return;
       }
-      if (n === "reset" && (!cleanEmail || !a.pw)) {
-        p("Veuillez renseigner votre email et votre nouveau mot de passe");
+      if (n === "reset") {
+        if (!cleanEmail || !cleanEmail.match(/^[^@]+@[^@]+\.[^@]+$/)) {
+          p("Veuillez saisir une adresse email valide.");
+          return;
+        }
+        if (!otpCode || otpCode.trim().length !== 6) {
+          p("Veuillez saisir le code de s\xE9curit\xE9 \xE0 6 chiffres re\xE7u par e-mail (ou cliquez directement sur le bouton dans l'e-mail re\xE7u).");
+          return;
+        }
+        if (!a.pw || a.pw.length < 6) {
+          p("Votre nouveau mot de passe doit contenir au moins 6 caract\xE8res.");
+          return;
+        }
+        k(!0), p("");
+        try {
+          let confRes = await fetch("/api/admin-write", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              operation: "confirm_password_reset",
+              email: cleanEmail,
+              otpCode: otpCode.trim(),
+              newPassword: a.pw
+            })
+          }).then(res => res.json()).catch(() => null);
+
+          if (!confRes || confRes.error) {
+            p(confRes?.error || "Code invalide ou expir\xE9.");
+            k(!1);
+            return;
+          }
+
+          let signRes = await Ii.signIn(cleanEmail, a.pw),
+            O = signRes.session?.access_token || signRes.access_token,
+            Y = signRes.user || signRes.session?.user;
+          if (!O || !Y) {
+            p("Mot de passe mis \xE0 jour ! Vous pouvez vous connecter.");
+            l("login"), k(!1);
+            return;
+          }
+          let L = Y?.user_metadata || {},
+            files = [],
+            guests = [];
+          try {
+            let de = await adminGet("profiles", `id=eq.${Y.id}&select=client_files,guests`);
+            Array.isArray(de) && de[0] && (files = de[0].client_files || [], guests = de[0].guests || []);
+          } catch {}
+          activeSessionToken = O;
+          e({
+            id: Y.id,
+            email: Y.email,
+            prenom: L.prenom || confRes.prenom || "",
+            nom: L.nom || confRes.nom || "",
+            tel: L.tel || confRes.tel || "",
+            token: O,
+            client_files: files,
+            guests
+          });
+        } catch {
+          p("Erreur r\xE9seau. V\xE9rifiez votre connexion.");
+        }
+        k(!1);
         return;
       }
       if (a.pw.length < 6) {
@@ -1326,17 +1373,8 @@ function Dg({
       k(!0), p("");
       try {
         if (ee) {
-          let existingDemo = ue.users.find(h => h.email === cleanEmail);
-          if (existingDemo) {
-            existingDemo.pw = a.pw;
-            e({
-              id: existingDemo.id,
-              email: existingDemo.email,
-              prenom: existingDemo.prenom,
-              nom: existingDemo.nom,
-              token: "demo_" + existingDemo.id
-            });
-            k(!1);
+          if (ue.users.find(h => h.email === cleanEmail)) {
+            p("Email d\xE9j\xE0 utilis\xE9"), k(!1);
             return;
           }
           let d = {
@@ -1372,6 +1410,14 @@ function Dg({
               }
             })
           }).then(res => res.json()).catch(() => null);
+
+          if (regRes?.requireEmailVerification) {
+            l("reset");
+            await sendResetLinkEmail(cleanEmail);
+            p("Un compte ou dossier existe d\xE9j\xE0 avec cet email. Par s\xE9curit\xE9, un lien personnel vient d'\xEAtre envoy\xE9 sur votre bo\xEEte mail.");
+            k(!1);
+            return;
+          }
 
           if (!regRes || regRes.error) {
             p("Erreur : " + (regRes?.error || "Impossible d'enregistrer le compte."));
@@ -1648,10 +1694,10 @@ function Dg({
         children: [
           _jsx("div", {
             style: { fontWeight: 700, marginBottom: 4, fontSize: 13 },
-            children: "\u{1F512} Mot de passe oubli\xE9 ou premier acc\xE8s"
+            children: "\u{1F512} R\xE9initialisation s\xE9curis\xE9e par e-mail"
           }),
           _jsx("div", {
-            children: "Saisissez votre adresse email ci-dessous pour recevoir par e-mail votre lien vers la page d\xE9di\xE9e de r\xE9initialisation (ou choisissez directement votre nouveau mot de passe ci-dessous)."
+            children: "Saisissez votre adresse e-mail pour recevoir un lien unique et personnel sur votre bo\xEEte mail. Seul le propri\xE9taire de cette bo\xEEte mail peut modifier le mot de passe."
           })
         ]
       }), _jsx(Ie, {
@@ -1665,44 +1711,48 @@ function Dg({
       }), n === "reset" && _jsxs("div", {
         style: { marginBottom: 14 },
         children: [
-          _jsx("button", {
+          _jsx(ze, {
             type: "button",
-            onClick: sendResetLinkEmail,
+            onClick: () => sendResetLinkEmail(),
             disabled: sendingResetMail,
             style: {
               width: "100%",
-              background: "#fff",
-              border: `2px solid ${q}`,
-              color: q,
-              borderRadius: 10,
-              padding: "10px 14px",
-              fontSize: 12.5,
-              fontWeight: 700,
-              cursor: sendingResetMail ? "not-allowed" : "pointer",
-              transition: "all .2s"
+              marginBottom: 10
             },
-            children: sendingResetMail ? "\u23F3 Envoi de l'e-mail en cours\u2026" : "\u{1F4E7} Recevoir le lien de r\xE9initialisation par e-mail"
+            children: sendingResetMail ? "\u23F3 Envoi du lien s\xE9curis\xE9 en cours\u2026" : "\u{1F4E7} Recevoir mon lien s\xE9curis\xE9 par e-mail"
           }),
           resetEmailSent && _jsxs("div", {
             style: {
-              marginTop: 10,
+              marginTop: 8,
               background: "#E8F5E9",
               border: "1px solid #A5D6A7",
               borderRadius: 10,
-              padding: "10px 12px",
+              padding: "12px 14px",
               fontSize: 12,
               color: "#2E7D32",
-              lineHeight: 1.5
+              lineHeight: 1.55
             },
             children: [
-              "\u2705 Un e-mail contenant votre lien personnel vient d'\xEAtre envoy\xE9 \xE0 ",
+              "\u2705 Un e-mail contenant votre lien personnel sécurisé vient d'\xEAtre envoy\xE9 \xE0 ",
               _jsx("strong", { children: resetEmailSent }),
-              ". Cliquez sur le bouton \xAB Choisir mon nouveau mot de passe \xBB dans cet e-mail."
+              ".",
+              _jsx("br", {}),
+              "1\uFE0F\u20E3 Cliquez sur le bouton \xAB \u{1F512} Choisir mon nouveau mot de passe \xBB dans cet e-mail pour ouvrir la page dédiée.",
+              _jsx("br", {}),
+              "2\uFE0F\u20E3 Ou saisissez ci-dessous le code \xE0 6 chiffres présent dans l'e-mail :"
             ]
           })
         ]
-      }), _jsx(Ie, {
-        label: n === "reset" ? "Ou d\xE9finir directement mon nouveau mot de passe * (6 car. min.)" : n === "register" ? "Mot de passe * (6 car. min.)" : "Mot de passe *",
+      }), n === "reset" && resetEmailSent && _jsx(Ie, {
+        label: "Code de s\xE9curit\xE9 \xE0 6 chiffres (re\xE7u par e-mail) *",
+        children: _jsx(ut, {
+          type: "text",
+          value: otpCode,
+          onChange: ev => setOtpCode(ev.target.value),
+          placeholder: "Ex : 482910"
+        })
+      }), (n !== "reset" || resetEmailSent) && _jsx(Ie, {
+        label: n === "reset" ? "Nouveau mot de passe * (6 car. min.)" : n === "register" ? "Mot de passe * (6 car. min.)" : "Mot de passe *",
         children: _jsxs("div", {
           style: { position: "relative" },
           children: [
@@ -1739,17 +1789,17 @@ function Dg({
           marginBottom: 12
         },
         children: g
-      }), _jsx(ze, {
+      }), (n !== "reset" || resetEmailSent) && _jsx(ze, {
         onClick: n === "login" ? f : m,
         disabled: R,
         style: {
           width: "100%",
           marginBottom: 10
         },
-        children: R ? "Chargement\u2026" : n === "login" ? "\u2192 Se connecter" : n === "reset" ? "\u2713 Valider mon nouveau mot de passe" : "\u2192 Cr\xE9er mon compte"
+        children: R ? "Chargement\u2026" : n === "login" ? "\u2192 Se connecter" : n === "reset" ? "\u2713 Valider avec le code re\xE7u par e-mail" : "\u2192 Cr\xE9er mon compte"
       }), n === "login" && _jsx("button", {
         onClick: () => {
-          l("reset"), p(""), setResetEmailSent("");
+          l("reset"), p(""), setResetEmailSent(""), setOtpCode("");
         },
         style: {
           background: "none",
@@ -1766,7 +1816,7 @@ function Dg({
         children: "Mot de passe oubli\xE9 ou premier acc\xE8s ?"
       }), n === "reset" && _jsx("button", {
         onClick: () => {
-          l("login"), p(""), setResetEmailSent("");
+          l("login"), p(""), setResetEmailSent(""), setOtpCode("");
         },
         style: {
           background: "none",
