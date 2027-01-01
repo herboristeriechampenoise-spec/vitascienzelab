@@ -414,6 +414,7 @@ const downloadBase64File = (base64Data, filename) => {
       const a = document.createElement("a");
       a.href = downloadUrl;
       a.download = filename || "document";
+      a.target = "_blank";
       a.rel = "noopener noreferrer";
       document.body.appendChild(a);
       a.click();
@@ -1856,44 +1857,66 @@ function Tg({
     [m, d] = useState(!1);
   let [clientNoteFiles, setClientNoteFiles] = useState([]);
   let [freshProfileFiles, setFreshProfileFiles] = useState(null);
-  useEffect(() => {
-    if (e?.id && !ee) {
-      adminGet("profiles", `id=eq.${e.id}&select=client_files,guests`).then(profs => {
-        if (Array.isArray(profs) && profs[0] && Array.isArray(profs[0].client_files)) {
-          setFreshProfileFiles(profs[0].client_files);
+  let [docsLoading, setDocsLoading] = useState(!1);
+  let loadClientDocs = async () => {
+    if (!e?.id || ee) return;
+    setDocsLoading(!0);
+    try {
+      let cleanEmail = (e.email || "").trim();
+      let [profsById, notes] = await Promise.all([
+        adminGet("profiles", `id=eq.${encodeURIComponent(e.id)}&select=id,client_files,guests`),
+        adminGet("admin_notes", `patient_id=eq.${encodeURIComponent(e.id)}&note=like.*FICHIER*`)
+      ]);
+      let profRows = Array.isArray(profsById) && profsById.length > 0 ? profsById : [];
+      if (profRows.length === 0 && cleanEmail) {
+        let profsByEmail = await adminGet("profiles", `email=ilike.${encodeURIComponent(cleanEmail)}&select=id,client_files,guests`);
+        if (Array.isArray(profsByEmail) && profsByEmail.length > 0) profRows = profsByEmail;
+      }
+      if (profRows[0] && Array.isArray(profRows[0].client_files)) {
+        setFreshProfileFiles(profRows[0].client_files);
+        if (profRows[0].id && profRows[0].id !== e.id) {
+          let extraNotes = await adminGet("admin_notes", `patient_id=eq.${encodeURIComponent(profRows[0].id)}&note=like.*FICHIER*`);
+          if (Array.isArray(extraNotes)) notes = [...(Array.isArray(notes) ? notes : []), ...extraNotes];
         }
-      }).catch(() => {});
-      adminGet("admin_notes", `patient_id=eq.${e.id}&note=like.*FICHIER*`).then(notes => {
-        if (Array.isArray(notes)) {
-          let extracted = [];
-          notes.forEach(n => {
-            if (n.note && n.note.includes("FICHIER")) {
-              try {
-                let isFromAdmin = n.note.includes("FICHIER ADMIN");
-                let sIdx = n.note.indexOf("{");
-                let eIdx = n.note.lastIndexOf("}");
-                if (sIdx !== -1 && eIdx !== -1) {
-                  let fileObj = JSON.parse(n.note.substring(sIdx, eIdx + 1));
-                  fileObj.uploaded_by = isFromAdmin ? "admin" : "client";
-                  extracted.push({ ...fileObj, _note_id: n.id });
-                }
-              } catch(err) {}
-            }
-          });
-          setClientNoteFiles(extracted);
-        }
-      }).catch(() => {});
+      }
+      if (Array.isArray(notes)) {
+        let extracted = [];
+        notes.forEach(n => {
+          if (n.note && n.note.includes("FICHIER")) {
+            try {
+              let isFromAdmin = n.note.includes("FICHIER ADMIN");
+              let sIdx = n.note.indexOf("{");
+              let eIdx = n.note.lastIndexOf("}");
+              if (sIdx !== -1 && eIdx !== -1) {
+                let fileObj = JSON.parse(n.note.substring(sIdx, eIdx + 1));
+                fileObj.uploaded_by = isFromAdmin ? "admin" : "client";
+                extracted.push({ ...fileObj, _note_id: n.id });
+              }
+            } catch (err) {}
+          }
+        });
+        setClientNoteFiles(extracted);
+      }
+    } catch (err) {
+      console.error("loadClientDocs error:", err);
+    } finally {
+      setDocsLoading(!1);
     }
-  }, [e?.id]);
+  };
+  useEffect(() => {
+    loadClientDocs();
+    let onFocus = () => loadClientDocs();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [e?.id, e?.email]);
 
-  // Merge e.client_files (updated immediately by t() on upload) with freshProfileFiles (from DB on mount)
-  // This ensures new uploads appear instantly AND DB files are always loaded
-  let eMerged = e.client_files || [];
+  // Prefer freshProfileFiles (from DB) so newly uploaded/updated admin files are always shown
   let dbMerged = freshProfileFiles || [];
-  let mergedProfileFiles = [...eMerged];
-  let mergedNames = new Set(eMerged.map(f => f.name?.trim().toLowerCase()));
-  dbMerged.forEach(f => {
-    let k = f.name?.trim().toLowerCase();
+  let eMerged = e.client_files || [];
+  let mergedProfileFiles = [...dbMerged];
+  let mergedNames = new Set(dbMerged.map(f => f?.name?.trim().toLowerCase()).filter(Boolean));
+  eMerged.forEach(f => {
+    let k = f?.name?.trim().toLowerCase();
     if (k && !mergedNames.has(k)) { mergedNames.add(k); mergedProfileFiles.push(f); }
   });
 
@@ -2870,14 +2893,34 @@ function Tg({
           boxShadow: "0 2px 12px rgba(21,101,192,.08)"
         },
         children: [
-          _jsx("h4", {
-            style: {
-              fontFamily: "'Playfair Display',serif",
-              fontSize: 15,
-              color: "#6A1B9A",
-              marginBottom: 6
-            },
-            children: "⬇️ Documents reçus de VitaScienzeLab"
+          _jsxs("div", {
+            style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 6 },
+            children: [
+              _jsx("h4", {
+                style: {
+                  fontFamily: "'Playfair Display',serif",
+                  fontSize: 15,
+                  color: "#6A1B9A",
+                  margin: 0
+                },
+                children: "⬇️ Documents reçus de VitaScienzeLab"
+              }),
+              _jsx("button", {
+                onClick: loadClientDocs,
+                disabled: docsLoading,
+                style: {
+                  background: "#F3E5F5",
+                  border: "1px solid #CE93D8",
+                  color: "#6A1B9A",
+                  borderRadius: 8,
+                  padding: "4px 10px",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: docsLoading ? "wait" : "pointer"
+                },
+                children: docsLoading ? "Chargement…" : "🔄 Actualiser"
+              })
+            ]
           }),
           _jsx("p", {
             style: {
@@ -2887,7 +2930,15 @@ function Tg({
             },
             children: "Factures, protocoles et documents transmis par VITASCIENZELAB."
           }),
-          adminFiles.length === 0 ? _jsx("p", {
+          docsLoading && adminFiles.length === 0 ? _jsx("p", {
+            style: {
+              fontSize: 12,
+              color: "#90A4AE",
+              textAlign: "center",
+              padding: "10px 0"
+            },
+            children: "Chargement de vos documents…"
+          }) : adminFiles.length === 0 ? _jsx("p", {
             style: {
               fontSize: 12,
               color: "#B0BEC5",
@@ -8789,7 +8840,7 @@ Les documents transmis seront conserv\xE9s sur la fiche client.`)) try {
                 } : K));
 
                 if (!ee) {
-                  await fetch("/api/admin-write", {
+                  const saveRes = await fetch("/api/admin-write", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
@@ -8799,6 +8850,12 @@ Les documents transmis seront conserv\xE9s sur la fiche client.`)) try {
                       notePrefix: "📁 FICHIER ADMIN — "
                     })
                   });
+                  const saveJson = await saveRes.json().catch(() => ({}));
+                  if (!saveRes.ok || saveJson.error) {
+                    console.error("Admin append_client_files failed:", saveRes.status, saveJson);
+                    alert("❌ Erreur lors de l'enregistrement du fichier côté serveur : " + (saveJson.error || saveRes.status));
+                    return;
+                  }
                   if (O.email && O.email !== "—" && O.email.includes("@")) {
                     const emailSubject = "📄 Nouveau document disponible — VITASCIENZELAB";
                     const emailHtml = `<div style="font-family:sans-serif;padding:20px;max-width:500px">
